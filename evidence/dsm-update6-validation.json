@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-04",
+  "dsm": "7.3.2-86009 Update 6",
+  "platform": "SA6400 / epyc7002",
+  "kernel_release": "5.10.55+",
+  "gpu": "RTX 4060 Ti 16GB / AD106",
+  "driver": "595.99.02",
+  "driver_package": "595.99.02-7 proprietary",
+  "boot_mode": "persistent",
+  "preboot_kernel_interface_check": {
+    "method": "actual module loading with empty targets",
+    "modules": ["libsha256", "fbdev", "fb", "gpu_unlock"],
+    "abi_and_symbol_linking": "passed",
+    "gpu_transaction_requested": false,
+    "transaction_result": -115,
+    "temporary_test_modules_unloaded": true
+  },
+  "update6_warm_reboots_verified": 1,
+  "boot_transaction": {
+    "status": "unlocked_verified",
+    "transaction_result": 0,
+    "gpu_held": false,
+    "payload_marker_and_permissions": "passed",
+    "selector_checks": "passed",
+    "post_flr_checks": "passed"
+  },
+  "sm_rate_getter": {
+    "fmla32": 0,
+    "imla2": 0,
+    "imla4": 0,
+    "meaning": "0=full"
+  },
+  "verified_active": true,
+  "driver_startup_fixes": {
+    "patch": "patches/nvidia-595-runtime-start.patch",
+    "changes": [
+      "Load bundled backlight dependency before nvidia-modeset",
+      "Create missing modeset node from kernel-registered major and modeset minor 254"
+    ],
+    "applied_after_update6_reboot": true,
+    "actual_start_entry_verified": true,
+    "additional_reboot_verified": false
+  },
+  "jellyfin": {
+    "health": "healthy",
+    "nvenc_encode": {
+      "input": "testsrc2 / 1280x720 / 30fps / 5 seconds",
+      "encoder": "h264_nvenc",
+      "frames": 150,
+      "exit_code": 0
+    },
+    "hardware_transcode": {
+      "input": "H.264 / 1280x720 / 30fps / 5 seconds",
+      "decode": "CUDA hwaccel with CUDA output frames",
+      "filter": "scale_cuda=640:360",
+      "encoder": "h264_nvenc",
+      "frames": 150,
+      "exit_code": 0
+    }
+  },
+  "running_containers_restored": 23,
+  "linux_tests": {
+    "total": 24,
+    "passed": 24,
+    "skipped": 0
+  },
+  "tensor_throughput_benchmarks_rerun": false
+}

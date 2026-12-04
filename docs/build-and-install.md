@@ -72,11 +72,11 @@ systemctl cat systemd-udev-trigger.service
 gpu-unlock-ada status
 ```
 
-安装工具会拒绝现有安装和固件路径，避免覆盖。它检查机型、内核 release、PCI 身份、非 boot VGA、唯一 NVIDIA UUID 和模块 vermagic，并在本机记录精确 `uname -r/-v` 与 UUID。文件由 root 持有，配置目录权限为 0700，模式初始为 `disabled`。
+安装工具会拒绝现有安装和固件路径，避免覆盖。它检查机型、内核 release、PCI 身份、非 boot VGA、唯一 NVIDIA UUID 和模块 vermagic，并在本机记录 `uname -r/-v` 与 UUID。运行时将模块 ABI release 与实际运行内核比较，`uname -v` 的构建时间只保留作诊断。文件由 root 持有，配置目录权限为 0700，模式初始为 `disabled`。
 
 vermagic 检查不是所有内核 ABI 的证明；构建源必须与实际目标内核匹配。配置记录的是当前目标身份，不能自动证明任意来源的模块可信。只使用自己审查、构建的 stage。SHA manifest 用于检测安装后的文件变化，不是数字签名。
 
-新增安装工具在本仓库中提供，尚未对另一台 NAS 执行完整安装演练。已验证的运行脚本仅整理了入口和锁文件生命周期以便测试，事务门禁与既有成功部署一致；没有将此整理版本重新覆盖到实测 NAS。
+新增安装工具在本仓库中提供，尚未对另一台 NAS 执行完整安装演练。
 
 ## 单次验证和持续模式
 
@@ -100,4 +100,12 @@ dmesg | grep -E 'gpu_unlock|payload result|selector result|post-FLR|NVRM|Xid'
 gpu-unlock-ada enable
 ```
 
-此命令将未来开机设为 persistent。命令本身不会执行当前 GPU 解锁，也不代替上述单次验收。任何内核构建身份变动都会让启动前置检查跳过事务，需重建并重新验证。
+此命令将未来开机设为 persistent。命令本身不会执行当前 GPU 解锁，也不代替上述单次验收。构建时间变化可以继续使用兼容模块；ABI release 或内核接口变化时需要匹配模块并重新验证。模块能加载并不代表固件事务或应用已通过，仍须完成重启后的验收。
+
+DSM 更新可能重建 `/lib/firmware`。启动脚本在验证本地固件后，会恢复缺失的 `/lib/firmware/gpu-unlock/610.43.03` 链接。遇到该路径被其他目录或链接占用时，会在事务开始前报告错误。
+
+## 595 Proprietary 套件启动兼容
+
+Update 6 复验使用的 `595.99.02-7` 套件包含 `backlight.ko`，但原启动入口只加载 DRM provider 的 `drm_kms_helper` 依赖链，导致 `nvidia-modeset` 缺少 backlight 符号。该套件还引用了未打包的 `bin/nvidia-modprobe`，可能使 `/dev/nvidia-modeset` 缺失而阻止 GPU 容器启动。
+
+`patches/nvidia-595-runtime-start.patch` 为该套件的 `target/bin/nvidia-backend.sh` 增加 backlight 加载，并根据内核注册的设备主号创建 modeset 节点。它是驱动套件的独立补丁，本机已应用。后续替换驱动套件时需核对新的实际启动实现是否已包含这些修复。

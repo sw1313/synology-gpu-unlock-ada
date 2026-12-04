@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-import datetime,hashlib,json,os,subprocess,sys
+import datetime,hashlib,json,os,shutil,subprocess,sys
 from pathlib import Path
 CONF=Path('/etc/gpu-unlock-ada/mode.json');ROOT=Path('/usr/local/share/gpu-unlock-ada')
 if os.geteuid()!=0:raise SystemExit('Run as root.')
@@ -8,8 +8,16 @@ a=sys.argv[1] if len(sys.argv)>1 else 'status'
 cfg=json.loads(CONF.read_text())
 if a in ('enable','disable','arm-once'):
     if a!='disable':
-        for flag,key in [('-r','kernel_release'),('-v','kernel_version')]:
-            if subprocess.check_output(['/bin/uname',flag],text=True).strip()!=cfg[key]:raise SystemExit('Kernel changed; rebuild and validate before enabling.')
+        release = subprocess.check_output(['/bin/uname', '-r'], text=True).strip()
+        modinfo = shutil.which('modinfo')
+        if not modinfo:
+            raise SystemExit('modinfo is required to check module ABI.')
+        for name in ('libsha256','fbdev','fb','gpu_unlock'):
+            module = ROOT/'modules'/(name+'.ko')
+            magic = subprocess.check_output(
+                [modinfo, '-F', 'vermagic', str(module)], text=True).split()
+            if not magic or magic[0] != release:
+                raise SystemExit('Module ABI release mismatch: '+name)
         for n,digest in json.loads((ROOT/'manifest.json').read_text()).items():
             if hashlib.sha256((ROOT/n).read_bytes()).hexdigest()!=digest:raise SystemExit('Payload checksum mismatch: '+n)
     cfg['mode']={'enable':'persistent','disable':'disabled','arm-once':'once'}[a]

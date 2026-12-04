@@ -3,9 +3,9 @@
 启动顺序：DSM 原有 udev prestart → 本项目 preload → PCI coldplug → NVIDIA 正常绑定。
 
 1. root 配置决定 disabled / once / persistent；同一 boot 的成功标记阻止重复事务，文件锁串行化检查。
-2. 校验精确内核 release/build、目标 PCI/子系统 ID、所有本地 payload 与模块文件摘要。
+2. 校验四个模块的 ABI release 与运行内核是否匹配、目标 PCI/子系统 ID、所有本地 payload 与模块文件摘要。内核构建时间只作诊断记录。
 3. 已绑定驱动或存在其他 driver_override 时拒绝事务。
-4. once 在模块加载前消费为 disabled；加载 libsha256、fbdev、fb。
+4. 恢复 DSM 更新后可能丢失的解锁固件链接；once 在模块加载前消费为 disabled；加载 libsha256、fbdev、fb。内核加载器负责检查模块 vermagic 和所需符号接口。
 5. 通过 driver_override 持有未绑定的目标，使用唯一精确 targets 和 ad106_experimental=1 加载 gpu_unlock。
 6. 等待内核模块初始化完成，读取只读 transaction_result。仅当结果为 0、目标/实验开关一致且显卡仍未绑定时，清除 hold。
 7. 正常 coldplug 让原 NVIDIA 驱动接管；status 再通过公开 RM getter 检查 FMLA32/IMLA2/IMLA4 全速。

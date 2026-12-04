@@ -4,12 +4,13 @@
 Failure never prevents global udev startup. A started GPU transaction keeps
 its target driver_override hold until all kernel-side gates pass.
 """
-import datetime, fcntl, hashlib, json, os, subprocess, sys
+import datetime, fcntl, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT=Path('/usr/local/share/gpu-unlock-ada')
 CONF=Path('/etc/gpu-unlock-ada/mode.json')
 RUN=Path('/run/gpu-unlock-ada')
+FIRMWARE_LINK=Path('/lib/firmware/gpu-unlock/610.43.03')
 HOLD='gpu-unlock-ada-hold'
 log = None
 
@@ -48,10 +49,16 @@ def perform_locked():
     state['target']=target
     try:
         if target!='0000:01:00.0':raise RuntimeError('only the reviewed single exact PCI target is admitted')
-        for option in ('-r','-v'):
-            expected=cfg['kernel_release' if option=='-r' else 'kernel_version']
-            actual=subprocess.check_output(['/bin/uname',option],text=True).strip()
-            if actual!=expected:raise RuntimeError('kernel identity changed: '+actual)
+        release = subprocess.check_output(['/bin/uname', '-r'], text=True).strip()
+        modinfo = shutil.which('modinfo')
+        if not modinfo:
+            raise RuntimeError('modinfo is required to check module ABI')
+        for name in ('libsha256','fbdev','fb','gpu_unlock'):
+            module = ROOT/'modules'/(name+'.ko')
+            magic = subprocess.check_output(
+                [modinfo, '-F', 'vermagic', str(module)], text=True).split()
+            if not magic or magic[0] != release:
+                raise RuntimeError('module ABI release mismatch: '+name)
         for key in ('vendor','device','subsystem_vendor','subsystem_device'):
             if (dev/key).read_text().strip()!=cfg[key]:raise RuntimeError('PCI identity mismatch: '+key)
         if (dev/'driver').exists():
@@ -63,6 +70,16 @@ def perform_locked():
         for relative,digest in json.loads((ROOT/'manifest.json').read_text()).items():
             p=ROOT/relative
             if hashlib.sha256(p.read_bytes()).hexdigest()!=digest:raise RuntimeError('payload checksum mismatch: '+relative)
+        # DSM updates can recreate /lib/firmware while leaving /usr/local intact.
+        if FIRMWARE_LINK.is_symlink():
+            if FIRMWARE_LINK.resolve() != (ROOT/'firmware').resolve():
+                raise RuntimeError('foreign unlock firmware link: '+str(FIRMWARE_LINK))
+        elif FIRMWARE_LINK.exists():
+            raise RuntimeError('foreign unlock firmware path: '+str(FIRMWARE_LINK))
+        else:
+            FIRMWARE_LINK.parent.mkdir(parents=True, exist_ok=True)
+            FIRMWARE_LINK.symlink_to(ROOT/'firmware', target_is_directory=True)
+            say('restored unlock firmware link after DSM update')
         if cfg['mode']=='once':
             cfg['mode']='disabled'
             cfg['one_shot_consumed_boot']=boot

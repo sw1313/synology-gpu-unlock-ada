@@ -1,0 +1,31 @@
+--- a/nvidia-backend.sh
++++ b/nvidia-backend.sh
+@@ -380,10 +380,12 @@
+     rclog "quad DRM provider: depmod failed for '$platform' ($krel)"
+     return 1
+   fi
+-  if ! "$MODPROBE" -d "$provider_root" -S "$krel" drm_kms_helper >>"$RCLOG" 2>&1; then
+-    rclog "quad DRM provider: failed to load drm_kms_helper dependency closure for '$platform'"
+-    return 1
+-  fi
++  for dependency in drm_kms_helper backlight; do
++    if ! "$MODPROBE" -d "$provider_root" -S "$krel" "$dependency" >>"$RCLOG" 2>&1; then
++      rclog "quad DRM provider: failed to load $dependency dependency closure for '$platform'"
++      return 1
++    fi
++  done
+   rclog "quad DRM provider: loaded drm_kms_helper dependency closure for '$platform'; GPU driver modules were not requested"
+   return 0
+ }
+@@ -704,7 +706,10 @@
+   fi
+   UMAJOR=$(awk '$2=="nvidia-uvm"{print $1}' /proc/devices | head -1)
+   [ -n "$UMAJOR" ] && [ ! -e /dev/nvidia-uvm ] && mknod -m 666 /dev/nvidia-uvm c "$UMAJOR" 0
+-  [ -e /dev/nvidia-modeset ] || "$RUNTIME/bin/nvidia-modprobe" -m 2>/dev/null || true
++  MMAJOR=$(awk '$2=="nvidia-modeset"{print $1}' /proc/devices | head -1)
++  if [ -n "$MMAJOR" ] && [ ! -e /dev/nvidia-modeset ]; then
++    mknod -m 666 /dev/nvidia-modeset c "$MMAJOR" 254
++  fi
+ 
+   RUNNING_DRV="$(running_driver_version)"
+   if [ -n "$EXPECTED_DRV" ] && [ -n "$RUNNING_DRV" ]; then

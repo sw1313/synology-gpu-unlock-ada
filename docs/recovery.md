@@ -29,4 +29,4 @@ systemctl daemon-reload
 
 然后正常关机并按需要完全断电。该操作不卸载当前模块。重新启动后本项目不会再次执行事务；原 NVIDIA 加载流程继续工作。停用期间可保留安装文件作为排查材料。
 
-DSM 升级后应检查内核身份、systemd unit 与启动顺序是否变化。不要直接复制旧机器的 mode.json、GPU UUID、last-result.json 或旧内核模块到新机器。
+DSM 升级后应检查模块 ABI、实际加载结果、systemd unit 与启动顺序是否变化。内核构建时间只供诊断。启动脚本会恢复缺失的解锁固件链接。不要直接复制旧机器的 mode.json、GPU UUID、last-result.json 或旧内核模块到新机器。

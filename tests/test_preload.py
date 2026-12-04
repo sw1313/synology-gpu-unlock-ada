@@ -40,6 +40,7 @@ class BootTests(unittest.TestCase):
         self.m.ROOT = self.path('/usr/local/share/gpu-unlock-ada')
         self.m.CONF = self.path('/etc/gpu-unlock-ada/mode.json')
         self.m.RUN = self.path('/run/gpu-unlock-ada')
+        self.m.FIRMWARE_LINK = self.path('/lib/firmware/gpu-unlock/610.43.03')
         self.m.log = io.StringIO()
         self.cfg = dict(mode='once', target='0000:01:00.0', kernel_release='5.10.55+',
                         kernel_version='reviewed build', vendor='0x10de', device='0x2803',
@@ -50,6 +51,14 @@ class BootTests(unittest.TestCase):
             self.write(str(self.dev.relative_to(self.base)) + '/' + key, self.cfg[key])
         self.write(str(self.dev.relative_to(self.base)) + '/driver_override', '(null)')
         self.write('/usr/local/share/gpu-unlock-ada/modules/gpu_unlock.ko', 'test-module')
+        (self.m.ROOT/'firmware').mkdir()
+        self.m.FIRMWARE_LINK.parent.mkdir(parents=True)
+        if os.name == 'posix':
+            self.m.FIRMWARE_LINK.symlink_to(self.m.ROOT/'firmware', target_is_directory=True)
+        else:
+            # Exercise symlink creation itself on Linux, including the NAS.
+            patch.object(type(self.m.FIRMWARE_LINK), 'is_symlink', return_value=True).start()
+            patch.object(type(self.m.FIRMWARE_LINK), 'resolve', return_value=self.m.ROOT/'firmware').start()
         digest = hashlib.sha256(b'test-module').hexdigest()
         self.write('/usr/local/share/gpu-unlock-ada/manifest.json', json.dumps({'modules/gpu_unlock.ko': digest}))
         self.m.RUN.mkdir(parents=True)
@@ -63,14 +72,21 @@ class BootTests(unittest.TestCase):
         patch.object(self.m, 'Path', self.path).start()
         patch.object(self.m.fcntl, 'flock', lambda *a: None).start()
         patch.object(self.m, 'cmd', self.command).start()
-        patch.object(self.m.subprocess, 'check_output',
-                     lambda args, **kw: self.cfg['kernel_release' if args[-1] == '-r' else 'kernel_version']).start()
+        patch.object(self.m.shutil, 'which', return_value='/usr/sbin/modinfo').start()
+        self.release = self.module_release = '5.10.55+'
+        patch.object(self.m.subprocess, 'check_output', self.kernel_output).start()
         patch('sys.stdout', io.StringIO()).start()
 
     def write(self, name, value):
         p = self.path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(value)
+
+    def kernel_output(self, args, **kwargs):
+        if args[0] == '/bin/uname':
+            self.assertEqual(args[-1], '-r')
+            return self.release
+        return self.module_release+' SMP mod_unload'
 
     def command(self, args):
         self.calls.append(args)
@@ -112,9 +128,37 @@ class BootTests(unittest.TestCase):
         self.assertEqual(self.run_boot()['status'], 'unlocked_verified')
         self.assertEqual(json.loads(self.m.CONF.read_text())['mode'], 'persistent')
 
-    def test_kernel_change_skips_before_hold(self):
-        self.m.subprocess.check_output = lambda *a, **kw: 'changed kernel'
+    def test_module_abi_mismatch_skips_before_hold(self):
+        self.module_release = '4.4.0'
         self.assertEqual(self.run_boot()['status'], 'precheck_failed_stock_boot')
+        self.assertEqual(self.calls, [])
+
+    def test_kernel_build_metadata_does_not_gate_compatible_modules(self):
+        self.cfg['kernel_version'] = 'old build timestamp'
+        self.cfg['kernel_release'] = 'stale diagnostic value'
+        self.assertEqual(self.run_boot()['status'], 'unlocked_verified')
+
+    @unittest.skipUnless(os.name == 'posix', 'requires Linux symlink semantics')
+    def test_missing_firmware_link_is_restored(self):
+        self.m.FIRMWARE_LINK.unlink()
+        self.assertEqual(self.run_boot()['status'], 'unlocked_verified')
+        self.assertEqual(self.m.FIRMWARE_LINK.resolve(), self.m.ROOT/'firmware')
+
+    @unittest.skipUnless(os.name == 'posix', 'requires Linux symlink semantics')
+    def test_foreign_firmware_path_is_preserved(self):
+        self.m.FIRMWARE_LINK.unlink()
+        self.m.FIRMWARE_LINK.mkdir()
+        self.assertEqual(self.run_boot()['status'], 'precheck_failed_stock_boot')
+        self.assertTrue(self.m.FIRMWARE_LINK.is_dir())
+        self.assertEqual(self.calls, [])
+
+    @unittest.skipUnless(os.name == 'posix', 'requires Linux symlink semantics')
+    def test_foreign_firmware_symlink_is_preserved(self):
+        self.m.FIRMWARE_LINK.unlink()
+        other = self.base/'foreign-firmware'
+        self.m.FIRMWARE_LINK.symlink_to(other, target_is_directory=True)
+        self.assertEqual(self.run_boot()['status'], 'precheck_failed_stock_boot')
+        self.assertEqual(os.readlink(self.m.FIRMWARE_LINK), str(other))
         self.assertEqual(self.calls, [])
 
     def test_nonreviewed_target_rejected(self):
